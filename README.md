@@ -1,3 +1,17 @@
+## WorkSafe 裁罰地圖
+
+首頁可瀏覽裁罰雇主點位、避雷指數分級與各縣市統計。點擊公司或搜尋後的定位圖釘，可在公司頁查看計分方式、裁罰原文及求職建議。AI 分析可接收自訂提問。
+
+先依後端專案的整合說明啟動 PostgreSQL、地圖後端及 FastAPI，再於本專案執行。
+
+```powershell
+npm ci
+npm run build:web
+npm run serve:integrated
+```
+
+開啟 http://127.0.0.1:8765/ 。後端設定、門牌匯入及避雷計分細節見 [WorkSafe 整合說明](https://github.com/hxywchxuvanessai/database/blob/main/docs/worksafe-integration.md)。
+
 # Welcome to your Expo app 👋
 
 This is an [Expo](https://expo.dev) project created with [`create-expo-app`](https://www.npmjs.com/package/create-expo-app).
