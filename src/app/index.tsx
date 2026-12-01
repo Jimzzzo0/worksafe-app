@@ -1,1 +1,1 @@
-export { default } from '@/components/company-search';
+export { default } from '@/app/character';

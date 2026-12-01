@@ -152,7 +152,7 @@ export default function StartScreen() {
         <View style={styles.menuSection}>
           <PixelButton
             label="start"
-            onPress={() => router.replace('/')}
+            onPress={() => router.push('/search')}
           />
           <PixelButton
             label="history"
