@@ -42,7 +42,7 @@ function proxy(req, res, service, path) {
 const server = createServer(async (req, res) => {
   try {
     const url = new URL(req.url, 'http://localhost');
-    if (req.method === 'POST' && url.pathname === '/api/analyze-company' &&
+    if (req.method === 'POST' && ['/api/analyze-company', '/analyze-company'].includes(url.pathname) &&
         req.headers['content-type']?.split(';')[0] === 'application/json') {
       url.pathname = '/analyze-company';
       return proxy(req, res, aiService, url);
@@ -55,7 +55,7 @@ const server = createServer(async (req, res) => {
       url.pathname = '/static/index.html';
       return proxy(req, res, mapService, url);
     }
-    if (['/static/app.js', '/static/style.css', '/static/company-locations.json', '/api/penalties'].includes(url.pathname)) {
+    if (['/static/index.html', '/static/app.js', '/static/style.css', '/static/company-locations.json', '/api/penalties'].includes(url.pathname)) {
       return proxy(req, res, mapService, url);
     }
 

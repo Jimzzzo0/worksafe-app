@@ -1,14 +1,21 @@
 import { Link } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, Linking, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import CompanyMap from '@/components/company-map';
-const base = (process.env.EXPO_PUBLIC_WORKSAFE_URL ?? '').replace(/\/$/, '');
-const aiBase = (process.env.EXPO_PUBLIC_AI_URL ?? base.replace(':8080', ':8000')).replace(/\/$/, '');
+const base = Platform.OS === 'web' ? '' : (process.env.EXPO_PUBLIC_WORKSAFE_URL ?? '').replace(/\/$/, '');
+const aiBase = Platform.OS === 'web' ? '' : (process.env.EXPO_PUBLIC_AI_URL ?? base.replace(':8080', ':8000')).replace(/\/$/, '');
 const canLoadMap = Platform.OS === 'web' || !!base;
 const defaultAdvicePrompt = '根據候選裁罰資料，整理面試時可向雇主確認的工時、薪資、加班費與休假問題。';
 const fields = [['summary', '摘要'], ['violation_types', '違規類型'], ['penalty_explanation', 'AI 白話解釋'], ['risk_analysis', '風險分析'], ['job_seeker_advice', '求職建議'], ['conclusion', '結論']] as const;
-type Analysis = { status: 'success' | 'partial_success' | 'no_records' | 'record_advice'; record_count: number; risk?: { score: number; level: string; case_count: number } | null; records?: Record<string, unknown>[]; warning: string | null; analysis: Record<(typeof fields)[number][0], string>; };
+type PenaltyCase = {
+  date?: string;
+  number?: string;
+  law?: string;
+  content?: string;
+  article_notes?: { title: string; summary: string; url: string }[];
+};
+type Analysis = { status: 'success' | 'partial_success' | 'no_records' | 'record_advice'; record_count: number; risk?: { score: number; level: string; case_count: number } | null; records?: Record<string, unknown>[]; penalty_cases?: PenaltyCase[]; warning: string | null; analysis: Record<(typeof fields)[number][0], string>; };
 function normName(v: string) { return v.replace(/\s*[(（][^()（）]*[)）]\s*$/g, '').replace(/\s+/g, '').trim(); }
 function extractCandidates(result: Analysis, fallbackName: string): string[] {
   const names = new Set<string>();
@@ -56,6 +63,7 @@ export default function SearchScreen({ initialCompany = '' }: { initialCompany?:
   const [focusAddr, setFocusAddr] = useState('');
   const [mapNonce, setMapNonce] = useState(0);
   const [advicePrompt, setAdvicePrompt] = useState(defaultAdvicePrompt);
+  const [submittedReply, setSubmittedReply] = useState<{ company: string; question: string; answer?: string }>();
   const [analysis, setAnalysis] = useState<Analysis>();
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
@@ -75,6 +83,7 @@ export default function SearchScreen({ initialCompany = '' }: { initialCompany?:
   }, [initialCompany]);
   const submit = async () => {
     const name = input.trim(); if (!name) return;
+    setSubmittedReply(undefined);
     activeRequest.current?.abort(); const controller = new AbortController(); activeRequest.current = controller;
     setKeyword(name); setCandidates([]); setCompany(''); setFocusAddr(''); setAnalysis(undefined); setError(''); setLoading(true);
     try {
@@ -87,6 +96,7 @@ export default function SearchScreen({ initialCompany = '' }: { initialCompany?:
   };
   const selectCompany = async (selectedName: string) => {
     if (!selectedName) return;
+    setSubmittedReply(undefined);
     activeRequest.current?.abort(); const controller = new AbortController(); activeRequest.current = controller;
     setCompany(selectedName); setFocusAddr(''); setMapNonce(0); setAnalysis(undefined); setError(''); setLoading(true);
     try {
@@ -105,20 +115,28 @@ export default function SearchScreen({ initialCompany = '' }: { initialCompany?:
   };
   const analyze = async () => {
     if (loading || !company) return;
+    const question = advicePrompt.trim() || defaultAdvicePrompt;
+    setSubmittedReply({ company, question });
     activeRequest.current?.abort(); const controller = new AbortController(); activeRequest.current = controller;
     setLoading(true); setError('');
     try {
-      const res = await fetch(aiBase + '/analyze-company', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ company_name: company, advice_prompt: advicePrompt.trim() || null }), signal: controller.signal });
+      const res = await fetch(aiBase + '/analyze-company', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ company_name: company, advice_prompt: question }), signal: controller.signal });
       if (!res.ok) throw new Error('AI 查詢目前無法使用，請稍後再試。');
       const d: Analysis = await res.json();
-      if (!controller.signal.aborted) { setAnalysis(d); if (!focusAddr) setFocusAddr(extractAddress(d, company)); setError(''); }
+      if (!controller.signal.aborted) {
+        setSubmittedReply({ company, question, answer: d.status === 'success' ? d.analysis.penalty_explanation : d.warning || d.analysis.summary });
+        setAnalysis(d);
+        if (!focusAddr) setFocusAddr(extractAddress(d, company));
+        setError('');
+      }
     } catch (err) { if (!controller.signal.aborted) setError(err instanceof Error && err.message ? err.message : 'AI 查詢失敗'); }
     finally { if (!controller.signal.aborted) setLoading(false); }
   };
   const activeAddress = focusAddr || extractAddress(analysis, company);
   const mapQuery = [company, mapNonce > 0 && activeAddress ? activeAddress : '', mapNonce > 0 ? String(mapNonce) : ''].filter(Boolean).join('|');
-  const mapView = canLoadMap ? <CompanyMap url={base + '/static/index.html?embed=1' + (company ? '&q=' + encodeURIComponent(company) : '') + (mapNonce > 0 && activeAddress ? '&addr=' + encodeURIComponent(activeAddress) + '&t=' + mapNonce : '') + (mapQuery ? '&tag=' + encodeURIComponent(mapQuery) : '')} /> : <Text style={styles.body}>手機版需設定 EXPO_PUBLIC_WORKSAFE_URL 才能連線。</Text>;
+  const mapView = canLoadMap ? <CompanyMap url={base + '/static/index.html?embed=1' + (Platform.OS === 'web' ? '&app=1' : '') + (company ? '&q=' + encodeURIComponent(company) : '') + (mapNonce > 0 && activeAddress ? '&addr=' + encodeURIComponent(activeAddress) + '&t=' + mapNonce : '') + (mapQuery ? '&tag=' + encodeURIComponent(mapQuery) : '')} /> : <Text style={styles.body}>手機版需設定 EXPO_PUBLIC_WORKSAFE_URL 才能連線。</Text>;
   const risk = analysis?.risk;
+  const reply = submittedReply?.company === company ? submittedReply : undefined;
   const riskColor = risk?.level === '高' ? '#a52e3b' : risk?.level === '中' ? '#9b560b' : '#23704f';
   return (
     <SafeAreaView style={styles.safe}>
@@ -160,7 +178,7 @@ export default function SearchScreen({ initialCompany = '' }: { initialCompany?:
         {!!company && (
           <View style={styles.results}>
             <Text accessibilityRole='header' style={styles.heading}>{company}</Text>
-            {!!error && !analysis && <Text accessibilityRole='alert' style={styles.body}>{error}</Text>}
+            {!!error && <Text accessibilityRole='alert' style={styles.body}>{error}</Text>}
             {(initialCompany || analysis) && (
               <View style={styles.riskPanel}>
                 <Text accessibilityRole='header' style={styles.heading}>避雷指數</Text>
@@ -173,10 +191,52 @@ export default function SearchScreen({ initialCompany = '' }: { initialCompany?:
                 </View>
               </View>
             )}
-            <Pressable accessibilityRole='button' disabled={loading} onPress={() => void analyze()} style={[styles.button, loading && styles.disabled]}><Text style={styles.buttonText}>{loading ? 'AI 分析中…' : '產生 AI 分析'}</Text></Pressable>
+            <View style={styles.report}>
+              <Text accessibilityRole='header' style={styles.heading}>向 AI 提問</Text>
+              <TextInput
+                accessibilityLabel='輸入你想詢問的內容'
+                multiline
+                maxLength={500}
+                placeholder='例如：這筆裁罰為什麼涉及加班費？'
+                onChangeText={setAdvicePrompt}
+                style={styles.promptInput}
+                value={advicePrompt}
+              />
+              <Pressable accessibilityRole='button' onPress={() => setAdvicePrompt(defaultAdvicePrompt)}><Text style={styles.characterLink}>恢復預設提問</Text></Pressable>
+              <Pressable accessibilityRole='button' disabled={loading} onPress={() => void analyze()} style={[styles.button, loading && styles.disabled]}><Text style={styles.buttonText}>{loading ? 'AI 分析中…' : '送出提問'}</Text></Pressable>
+              {reply && (
+                <View style={styles.reply} accessibilityLiveRegion='polite'>
+                  <Text style={styles.label}>你的問題</Text>
+                  <Text style={styles.body}>{reply.question}</Text>
+                  <Text style={styles.label}>AI 回答</Text>
+                  <Text style={styles.body}>{loading ? '正在回答…' : reply.answer || error || '暫無回答。'}</Text>
+                </View>
+              )}
+            </View>
             {loading && <ActivityIndicator accessibilityLabel='正在分析公司紀錄' />}
-            <View style={styles.field}><Text style={styles.label}>AI 求職建議提問</Text><TextInput multiline onChangeText={setAdvicePrompt} style={styles.promptInput} value={advicePrompt} /><Pressable onPress={() => setAdvicePrompt(defaultAdvicePrompt)}><Text style={styles.characterLink}>恢復預設提問</Text></Pressable></View>
             {!!analysis && (<View style={styles.report}><Text accessibilityRole='header' style={styles.heading}>{analysis.status === 'success' ? 'AI 分析' : '裁罰與求職建議'}</Text><Text style={styles.body}>本次查詢找到 {analysis.record_count} 筆候選裁罰紀錄。</Text>{!!analysis.warning && <Text accessibilityRole='alert' style={styles.body}>{analysis.warning}</Text>}{fields.filter(([key]) => analysis.analysis[key] && (analysis.status !== 'record_advice' || key === 'job_seeker_advice')).map(([key, label]) => (<View key={key} style={styles.field}><Text style={styles.label}>{label}</Text><Text style={styles.body}>{analysis.analysis[key]}</Text></View>))}</View>)}
+            {!!analysis?.penalty_cases?.length && (
+              <View style={styles.report}>
+                <Text accessibilityRole='header' style={styles.heading}>裁罰法條與公告內容</Text>
+                <Text style={styles.body}>條文說明供理解用，歷史案件以處分當時的法規版本為準。</Text>
+                {analysis.penalty_cases.map((item, index) => (
+                  <View key={index} style={styles.field}>
+                    <Text style={styles.label}>{[item.date, item.number].filter(Boolean).join(' · ') || '處分日期及字號未提供'}</Text>
+                    <Text style={styles.body}>裁罰引用法條：{item.law || '未提供'}</Text>
+                    <Text style={styles.body}>公告所載事項：{item.content || '公告未提供具體案情。'}</Text>
+                    {item.article_notes?.map(note => (
+                      <View key={note.url} style={styles.field}>
+                        <Text style={styles.body}>{note.title}：{note.summary}</Text>
+                        <Pressable accessibilityRole='link' onPress={() => void Linking.openURL(note.url)}>
+                          <Text style={styles.characterLink}>查閱{note.title}原文</Text>
+                        </Pressable>
+                      </View>
+                    ))}
+                    {!item.article_notes?.length && <Text style={styles.body}>目前沒有這筆法條的已核對說明。</Text>}
+                  </View>
+                ))}
+              </View>
+            )}
           </View>
         )}
       </ScrollView>
@@ -203,6 +263,7 @@ const styles = StyleSheet.create({
   candidateItem: { paddingVertical: 10, paddingHorizontal: 12, borderRadius: 8, backgroundColor: '#ffffff', borderWidth: 1, borderColor: '#cbd5e1' },
   candidateText: { fontSize: 15, fontWeight: '700', color: '#1e293b' },
   results: { gap: 12 },
+  reply: { padding: 14, gap: 6, backgroundColor: '#f3f1fb', borderRadius: 10 },
   heading: { fontSize: 20, fontWeight: '800', color: '#111827' },
   body: { fontSize: 15, color: '#334155', lineHeight: 22 },
   riskPanel: { padding: 14, borderRadius: 12, borderWidth: 1, borderColor: '#e2e8f0', backgroundColor: '#f8fafc', gap: 8 },

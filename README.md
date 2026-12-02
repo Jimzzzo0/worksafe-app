@@ -10,6 +10,8 @@ npm run build:web
 npm run serve:integrated
 ```
 
+網頁使用同一個入口連到地圖與 AI，預設地圖後端為本機 8080，AI 為本機 8000。下載後請先完成後端說明中的資料匯入與座標快照建立。Groq 金鑰只填在後端 `ai-service/.env`。若用手機測試，將 `.env.example` 複製成 `.env` 並填入手機可連線的 URL。
+
 開啟 http://127.0.0.1:8765/ 。後端設定、門牌匯入及避雷計分細節見 [WorkSafe 整合說明](https://github.com/hxywchxuvanessai/database/blob/main/docs/worksafe-integration.md)。
 
 # Welcome to your Expo app 👋
