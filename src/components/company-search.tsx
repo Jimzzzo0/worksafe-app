@@ -6,7 +6,7 @@ import CompanyMap from '@/components/company-map';
 const base = Platform.OS === 'web' ? '' : (process.env.EXPO_PUBLIC_WORKSAFE_URL ?? '').replace(/\/$/, '');
 const aiEndpoint = base + '/api/analyze-company';
 const canLoadMap = Platform.OS === 'web' || /^https?:\/\/[^\s/]+$/i.test(base);
-const defaultAdvicePrompt = '根據候選裁罰資料，整理面試時可向雇主確認的工時、薪資、加班費與休假問題。';
+const defaultAdvicePrompt = '如果我正在考慮這家公司，面試時有哪些值得先確認的事？';
 const fields = [['summary', '摘要'], ['violation_types', '違規類型'], ['penalty_explanation', 'AI 白話解釋'], ['risk_analysis', '風險分析'], ['job_seeker_advice', '求職建議'], ['conclusion', '結論']] as const;
 type PenaltyCase = {
   date?: string;
@@ -15,7 +15,9 @@ type PenaltyCase = {
   content?: string;
   article_notes?: { title: string; summary: string; url: string }[];
 };
-type Analysis = { status: 'success' | 'partial_success' | 'no_records' | 'record_advice'; record_count: number; risk?: { score: number; level: string; case_count: number } | null; records?: Record<string, unknown>[]; penalty_cases?: PenaltyCase[]; warning: string | null; analysis: Record<(typeof fields)[number][0], string>; };
+type AnswerSource = PenaltyCase & { reference: number };
+type Analysis = { status: 'success' | 'partial_success' | 'no_records' | 'record_advice'; record_count: number; risk?: { score: number; level: string; case_count: number } | null; records?: Record<string, unknown>[]; penalty_cases?: PenaltyCase[]; warning: string | null; answer?: { text: string; sources: AnswerSource[] } | null; analysis: Record<(typeof fields)[number][0], string>; };
+type SubmittedReply = { company: string; question: string; answer?: string; sources?: AnswerSource[] };
 function normName(v: string) { return v.replace(/\s*[(（][^()（）]*[)）]\s*$/g, '').replace(/\s+/g, '').trim(); }
 function extractCandidates(result: Analysis, fallbackName: string): string[] {
   const names = new Set<string>();
@@ -63,7 +65,7 @@ export default function SearchScreen({ initialCompany = '' }: { initialCompany?:
   const [focusAddr, setFocusAddr] = useState('');
   const [mapNonce, setMapNonce] = useState(0);
   const [advicePrompt, setAdvicePrompt] = useState(defaultAdvicePrompt);
-  const [submittedReply, setSubmittedReply] = useState<{ company: string; question: string; answer?: string }>();
+  const [submittedReply, setSubmittedReply] = useState<SubmittedReply>();
   const [analysis, setAnalysis] = useState<Analysis>();
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(() => Boolean(initialCompany && canLoadMap));
@@ -115,7 +117,8 @@ export default function SearchScreen({ initialCompany = '' }: { initialCompany?:
   const analyze = async () => {
     if (loading || !company) return;
     const question = advicePrompt.trim() || defaultAdvicePrompt;
-    setSubmittedReply({ company, question });
+    const submitted = { company, question };
+    setSubmittedReply(submitted);
     activeRequest.current?.abort(); const controller = new AbortController(); activeRequest.current = controller;
     setLoading(true); setError('');
     try {
@@ -123,7 +126,11 @@ export default function SearchScreen({ initialCompany = '' }: { initialCompany?:
       if (!res.ok) throw new Error('AI 查詢目前無法使用，請稍後再試。');
       const d: Analysis = await res.json();
       if (!controller.signal.aborted) {
-        setSubmittedReply({ company, question, answer: d.status === 'success' ? d.analysis.penalty_explanation : d.warning || d.analysis.summary });
+        setSubmittedReply({
+          ...submitted,
+          answer: d.status === 'success' ? d.answer?.text || d.analysis.penalty_explanation : d.warning || d.analysis.summary,
+          sources: d.answer?.sources,
+        });
         setAnalysis(d);
         if (!focusAddr) setFocusAddr(extractAddress(d, company));
         setError('');
@@ -197,7 +204,7 @@ export default function SearchScreen({ initialCompany = '' }: { initialCompany?:
                 accessibilityLabel='輸入你想詢問的內容'
                 multiline
                 maxLength={500}
-                placeholder='例如：這筆裁罰為什麼涉及加班費？'
+                placeholder='例如：拿到錄取通知後，我該先確認哪些條件？'
                 onChangeText={setAdvicePrompt}
                 style={styles.promptInput}
                 value={advicePrompt}
@@ -210,6 +217,23 @@ export default function SearchScreen({ initialCompany = '' }: { initialCompany?:
                   <Text style={styles.body}>{reply.question}</Text>
                   <Text style={styles.label}>AI 回答</Text>
                   <Text style={styles.body}>{loading ? '正在回答…' : reply.answer || error || '暫無回答。'}</Text>
+                  {!!reply.sources?.length && (
+                    <View style={styles.field}>
+                      <Text style={styles.label}>引用的候選裁罰紀錄</Text>
+                      {reply.sources.map(source => (
+                        <View key={source.reference} style={styles.field}>
+                          <Text style={styles.label}>紀錄 {source.reference} · {[source.date, source.number].filter(Boolean).join(' · ') || '處分日期及字號未提供'}</Text>
+                          {!!source.law && <Text style={styles.body}>{source.law}</Text>}
+                          {!!source.content && <Text style={styles.body}>{source.content}</Text>}
+                          {source.article_notes?.map(note => (
+                            <Pressable key={note.url} accessibilityRole='link' onPress={() => void Linking.openURL(note.url)}>
+                              <Text style={styles.characterLink}>查閱{note.title}原文</Text>
+                            </Pressable>
+                          ))}
+                        </View>
+                      ))}
+                    </View>
+                  )}
                 </View>
               )}
             </View>
