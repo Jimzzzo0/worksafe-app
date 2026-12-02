@@ -1,72 +1,69 @@
-## WorkSafe 裁罰地圖
+# Work Safe｜雇主雷達
 
-首頁可瀏覽裁罰雇主點位、避雷指數分級與各縣市統計。點擊公司或搜尋後的定位圖釘，可在公司頁查看計分方式、裁罰原文及求職建議。AI 分析可接收自訂提問。
+用 Expo 在手機查看裁罰地圖、避雷指數、裁罰法條及 AI 求職建議。App 與網頁共用同一個整合服務，兩者可查同一批公司和資料。
 
-先依後端專案的整合說明啟動 PostgreSQL、地圖後端及 FastAPI，再於本專案執行。
+## 1. 下載與安裝
 
-```powershell
+需要 Git、Node.js 24、Python 3.13、PostgreSQL，以及建置地圖後端所需的 CMake、C++ 工具鏈和 vcpkg。使用 Windows 時，可以用 Visual Studio Build Tools 的 C++ 工作負載。手機安裝支援 Expo SDK 58 的 Expo Go。
+
+```sh
+git clone https://github.com/hxywchxuvanessai/database.git
+git clone https://github.com/Jimzzzo0/worksafe-app.git
+cd worksafe-app
 npm ci
+```
+
+## 2. 啟動資料庫、地圖及 AI
+
+到 database 專案依整合說明建立 `data` 資料庫、匯入八份 CSV、建立 `penalties_raw` 檢視表，以及產生門牌座標快照。沒有快照時仍可搜尋公司，但地圖無法顯示預先定位的群組與色點。使用相同資料快照可重現相同的地圖覆蓋範圍。[後端整合與資料匯入說明](https://github.com/hxywchxuvanessai/database/blob/main/docs/worksafe-integration.md)
+
+依後端說明啟動 Crow 地圖服務（8080）和 FastAPI（8000）。若用自己的電腦跑 FastAPI，將 `database/ai-service/.env.example` 複製成 `.env`，填入本機 PostgreSQL 密碼與自己的 `GROQ_API_KEY`。Groq 金鑰只放在後端。若共用隊友的整合服務，直接使用對方提供的可連線網址即可。
+
+在 `worksafe-app` 執行下列指令。
+
+```sh
 npm run build:web
 npm run serve:integrated
 ```
 
-網頁使用同一個入口連到地圖與 AI，預設地圖後端為本機 8080，AI 為本機 8000。下載後請先完成後端說明中的資料匯入與座標快照建立。Groq 金鑰只填在後端 `ai-service/.env`。若用手機測試，將 `.env.example` 複製成 `.env` 並填入手機可連線的 URL。
+電腦用瀏覽器開啟 http://127.0.0.1:8765/。這一步可先確認地圖、搜尋和 AI 均能連到後端。
 
-開啟 http://127.0.0.1:8765/ 。後端設定、門牌匯入及避雷計分細節見 [WorkSafe 整合說明](https://github.com/hxywchxuvanessai/database/blob/main/docs/worksafe-integration.md)。
+## 3. 在手機開啟 App
 
-# Welcome to your Expo app 👋
+1. 讓手機和開發電腦連到同一個可信任的區域網路。Windows 可用 `ipconfig` 查看電腦 Wi-Fi 的 IPv4 位址。以下的 `192.168.1.25` 請換成你電腦的實際 IP。
+2. 在 `worksafe-app` 將 `.env.example` 複製成 `.env`，填入同一個 IP 和整合服務的 8765 連接埠。
 
-This is an [Expo](https://expo.dev) project created with [`create-expo-app`](https://www.npmjs.com/package/create-expo-app).
-
-## Get started
-
-1. Install dependencies
-
-   ```bash
-   npm install
-   ```
-
-2. Start the app
-
-   ```bash
-   npx expo start
-   ```
-
-In the output, you'll find options to open the app in a
-
-- [development build](https://docs.expo.dev/develop/development-builds/introduction/)
-- [Android emulator](https://docs.expo.dev/workflow/android-studio-emulator/)
-- [iOS simulator](https://docs.expo.dev/workflow/ios-simulator/)
-- [Expo Go](https://expo.dev/go), a limited sandbox for trying out app development with Expo
-
-You can start developing by editing the files inside the **src/app** directory. This project uses [file-based routing](https://docs.expo.dev/router/introduction).
-
-## Get a fresh project
-
-When you're ready, run:
-
-```bash
-npm run reset-project
+```dotenv
+EXPO_PUBLIC_WORKSAFE_URL=http://192.168.1.25:8765
 ```
 
-This command will move the starter code to the **example** directory and create a blank **src/app** directory where you can start developing.
+3. 若整合服務先前已開啟，先按 Ctrl+C 停止。用以下方式讓服務監聽你的區域網路 IP。FastAPI 和 Crow 繼續在同一台電腦的本機連接埠執行。
 
-### Other setup steps
+Windows PowerShell
 
-- To set up ESLint for linting, run `npx expo lint`, or follow our guide on ["Using ESLint and Prettier"](https://docs.expo.dev/guides/using-eslint/)
-- If you'd like to set up unit testing, follow our guide on ["Unit Testing with Jest"](https://docs.expo.dev/develop/unit-testing/)
-- Learn more about the TypeScript setup in this template in our guide on ["Using TypeScript"](https://docs.expo.dev/guides/typescript/)
+```powershell
+$env:WORKSAFE_HOST='192.168.1.25'
+npm run serve:integrated
+```
 
-## Learn more
+macOS 或 Linux shell
 
-To learn more about developing your project with Expo, look at the following resources:
+```sh
+WORKSAFE_HOST=192.168.1.25 npm run serve:integrated
+```
 
-- [Expo documentation](https://docs.expo.dev/): Learn fundamentals, or go into advanced topics with our [guides](https://docs.expo.dev/guides).
-- [Learn Expo tutorial](https://docs.expo.dev/tutorial/introduction/): Follow a step-by-step tutorial where you'll create a project that runs on Android, iOS, and the web.
+4. 先用手機瀏覽器開啟 `http://192.168.1.25:8765/` 確認可連線。接著在電腦另開終端機，進入 `worksafe-app` 資料夾，啟動 Expo，再掃描終端機顯示的 QR Code。
 
-## Join the community
+```sh
+npx expo start --lan --clear
+```
 
-Join our community of developers creating universal apps.
+Expo Go 的 WebView 已包含在支援 SDK 的版本內。[Expo SDK 58 WebView 說明](https://docs.expo.dev/versions/v58.0.0/sdk/webview/)
 
-- [Expo on GitHub](https://github.com/expo/expo): View our open source platform and contribute.
-- [Discord community](https://chat.expo.dev): Chat with Expo users and ask questions.
+## 4. 使用與檢查
+
+- 按角色首頁的 **start**。縮小地圖可看裁罰雇主群組，放大可看分級色點。點公司標記的「完整裁罰紀錄與 AI 分析」，App 會打開公司頁。
+- 公司頁可查看避雷指數、計算方式和法條，並在「向 AI 提問」輸入問題。回答會出現在送出按鈕下方。
+- 手機連不上時，確認 `.env` 使用電腦的區域網路 IP、整合服務監聽同一 IP，並檢查作業系統防火牆是否允許私人網路連入 8765。變更 `.env` 後重新啟動 Expo。
+- 電腦網站打得開但查詢失敗時，先從電腦檢查 http://127.0.0.1:8080/health 和 http://127.0.0.1:8000/health 。若後端使用不同連接埠，可在啟動整合服務前設定 `WORKSAFE_MAP_URL` 或 `WORKSAFE_AI_URL`。
+- AI 顯示 401 時，在後端更新 Groq 金鑰並重啟 FastAPI。避雷指數、地圖和公告內容可與 AI 分開使用。

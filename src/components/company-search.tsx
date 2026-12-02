@@ -4,8 +4,8 @@ import { ActivityIndicator, Linking, Platform, Pressable, ScrollView, StyleSheet
 import { SafeAreaView } from 'react-native-safe-area-context';
 import CompanyMap from '@/components/company-map';
 const base = Platform.OS === 'web' ? '' : (process.env.EXPO_PUBLIC_WORKSAFE_URL ?? '').replace(/\/$/, '');
-const aiBase = Platform.OS === 'web' ? '' : (process.env.EXPO_PUBLIC_AI_URL ?? base.replace(':8080', ':8000')).replace(/\/$/, '');
-const canLoadMap = Platform.OS === 'web' || !!base;
+const aiEndpoint = base + '/api/analyze-company';
+const canLoadMap = Platform.OS === 'web' || /^https?:\/\/[^\s/]+$/i.test(base);
 const defaultAdvicePrompt = '根據候選裁罰資料，整理面試時可向雇主確認的工時、薪資、加班費與休假問題。';
 const fields = [['summary', '摘要'], ['violation_types', '違規類型'], ['penalty_explanation', 'AI 白話解釋'], ['risk_analysis', '風險分析'], ['job_seeker_advice', '求職建議'], ['conclusion', '結論']] as const;
 type PenaltyCase = {
@@ -66,7 +66,7 @@ export default function SearchScreen({ initialCompany = '' }: { initialCompany?:
   const [submittedReply, setSubmittedReply] = useState<{ company: string; question: string; answer?: string }>();
   const [analysis, setAnalysis] = useState<Analysis>();
   const [error, setError] = useState('');
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(() => Boolean(initialCompany && canLoadMap));
   const [showRiskMethod, setShowRiskMethod] = useState(false);
   const activeRequest = useRef<AbortController | null>(null);
   useEffect(() => () => activeRequest.current?.abort(), []);
@@ -74,24 +74,23 @@ export default function SearchScreen({ initialCompany = '' }: { initialCompany?:
     if (!initialCompany || !canLoadMap) return;
     const controller = new AbortController();
     activeRequest.current = controller;
-    setError(''); setLoading(true);
-    fetch(aiBase + '/analyze-company', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ company_name: initialCompany, generate_ai: false }), signal: controller.signal })
+    fetch(aiEndpoint, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ company_name: initialCompany, generate_ai: false }), signal: controller.signal })
       .then(async r => { if (!r.ok) throw new Error('無法載入公司資料，請稍後再試。'); const d: Analysis = await r.json(); if (!controller.signal.aborted) { setAnalysis(d); setFocusAddr(extractAddress(d, initialCompany)); setError(''); } })
-      .catch(err => { if (!controller.signal.aborted) setError((err instanceof Error && err.message ? err.message : '無法載入公司資料，請稍後再試。') + ' [' + aiBase + ']'); })
+      .catch(err => { if (!controller.signal.aborted) setError(err instanceof Error ? err.message : '無法載入公司資料，請稍後再試。'); })
       .finally(() => { if (!controller.signal.aborted) setLoading(false); });
     return () => controller.abort();
   }, [initialCompany]);
   const submit = async () => {
-    const name = input.trim(); if (!name) return;
+    const name = input.trim(); if (!name || !canLoadMap) return;
     setSubmittedReply(undefined);
     activeRequest.current?.abort(); const controller = new AbortController(); activeRequest.current = controller;
     setKeyword(name); setCandidates([]); setCompany(''); setFocusAddr(''); setAnalysis(undefined); setError(''); setLoading(true);
     try {
-      const res = await fetch(aiBase + '/analyze-company', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ company_name: name, generate_ai: false }), signal: controller.signal });
+      const res = await fetch(aiEndpoint, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ company_name: name, generate_ai: false }), signal: controller.signal });
       if (!res.ok) throw new Error('無法載入公司資料，請稍後再試。');
       const d: Analysis = await res.json();
       if (!controller.signal.aborted) { setCandidates(extractCandidates(d, name)); setError(''); }
-    } catch (err) { if (!controller.signal.aborted) setError((err instanceof Error && err.message ? err.message : '無法載入公司資料，請稍後再試。') + ' [' + aiBase + ']'); }
+    } catch (err) { if (!controller.signal.aborted) setError(err instanceof Error ? err.message : '無法載入公司資料，請稍後再試。'); }
     finally { if (!controller.signal.aborted) setLoading(false); }
   };
   const selectCompany = async (selectedName: string) => {
@@ -100,11 +99,11 @@ export default function SearchScreen({ initialCompany = '' }: { initialCompany?:
     activeRequest.current?.abort(); const controller = new AbortController(); activeRequest.current = controller;
     setCompany(selectedName); setFocusAddr(''); setMapNonce(0); setAnalysis(undefined); setError(''); setLoading(true);
     try {
-      const res = await fetch(aiBase + '/analyze-company', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ company_name: selectedName, generate_ai: false }), signal: controller.signal });
+      const res = await fetch(aiEndpoint, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ company_name: selectedName, generate_ai: false }), signal: controller.signal });
       if (!res.ok) throw new Error('無法載入公司資料，請稍後再試。');
       const d: Analysis = await res.json();
       if (!controller.signal.aborted) { setAnalysis(d); const fallbackAddr = extractAddress(d, selectedName); setFocusAddr(fallbackAddr); void fetchCompanyAddress(selectedName).then(apiAddr => { if (!controller.signal.aborted && apiAddr) setFocusAddr(apiAddr); }).catch(() => {}); setError(''); }
-    } catch (err) { if (!controller.signal.aborted) setError((err instanceof Error && err.message ? err.message : '無法載入公司資料，請稍後再試。') + ' [' + aiBase + ']'); }
+    } catch (err) { if (!controller.signal.aborted) setError(err instanceof Error ? err.message : '無法載入公司資料，請稍後再試。'); }
     finally { if (!controller.signal.aborted) setLoading(false); }
   };
   const jumpToAddress = (addr: string) => {
@@ -120,7 +119,7 @@ export default function SearchScreen({ initialCompany = '' }: { initialCompany?:
     activeRequest.current?.abort(); const controller = new AbortController(); activeRequest.current = controller;
     setLoading(true); setError('');
     try {
-      const res = await fetch(aiBase + '/analyze-company', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ company_name: company, advice_prompt: question }), signal: controller.signal });
+      const res = await fetch(aiEndpoint, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ company_name: company, advice_prompt: question }), signal: controller.signal });
       if (!res.ok) throw new Error('AI 查詢目前無法使用，請稍後再試。');
       const d: Analysis = await res.json();
       if (!controller.signal.aborted) {
@@ -134,7 +133,7 @@ export default function SearchScreen({ initialCompany = '' }: { initialCompany?:
   };
   const activeAddress = focusAddr || extractAddress(analysis, company);
   const mapQuery = [company, mapNonce > 0 && activeAddress ? activeAddress : '', mapNonce > 0 ? String(mapNonce) : ''].filter(Boolean).join('|');
-  const mapView = canLoadMap ? <CompanyMap url={base + '/static/index.html?embed=1' + (Platform.OS === 'web' ? '&app=1' : '') + (company ? '&q=' + encodeURIComponent(company) : '') + (mapNonce > 0 && activeAddress ? '&addr=' + encodeURIComponent(activeAddress) + '&t=' + mapNonce : '') + (mapQuery ? '&tag=' + encodeURIComponent(mapQuery) : '')} /> : <Text style={styles.body}>手機版需設定 EXPO_PUBLIC_WORKSAFE_URL 才能連線。</Text>;
+  const mapView = canLoadMap ? <CompanyMap url={base + '/map?embed=1&app=1' + (company ? '&q=' + encodeURIComponent(company) : '') + (mapNonce > 0 && activeAddress ? '&addr=' + encodeURIComponent(activeAddress) + '&t=' + mapNonce : '') + (mapQuery ? '&tag=' + encodeURIComponent(mapQuery) : '')} /> : <Text style={styles.body}>請在 App 專案的 .env 設定 EXPO_PUBLIC_WORKSAFE_URL，再重新啟動 Expo。設定方式見 README。</Text>;
   const risk = analysis?.risk;
   const reply = submittedReply?.company === company ? submittedReply : undefined;
   const riskColor = risk?.level === '高' ? '#a52e3b' : risk?.level === '中' ? '#9b560b' : '#23704f';
@@ -145,12 +144,12 @@ export default function SearchScreen({ initialCompany = '' }: { initialCompany?:
         {!initialCompany && (
           <View style={styles.searchRow}>
             <TextInput accessibilityLabel='公司名稱' onChangeText={setInput} onSubmitEditing={() => void submit()} placeholder='輸入公司名稱，例如：得勝者文教股份有限公司' returnKeyType='search' style={styles.input} value={input} />
-            <Pressable accessibilityRole='button' disabled={!input.trim()} onPress={() => void submit()} style={[styles.button, !input.trim() && styles.disabled]}><Text style={styles.buttonText}>查詢公司</Text></Pressable>
+            <Pressable accessibilityRole='button' disabled={!input.trim() || !canLoadMap} onPress={() => void submit()} style={[styles.button, (!input.trim() || !canLoadMap) && styles.disabled]}><Text style={styles.buttonText}>查詢公司</Text></Pressable>
             {(!!keyword || !!company || candidates.length > 0) && (<Pressable accessibilityRole='button' onPress={() => { activeRequest.current?.abort(); setInput(''); setKeyword(''); setCandidates([]); setCompany(''); setFocusAddr(''); setMapNonce(0); setAnalysis(undefined); setError(''); setLoading(false); }} style={styles.reset}><Text style={styles.characterLink}>清除</Text></Pressable>)}
           </View>
         )}
         {!!initialCompany && <Link href='/search' style={styles.characterLink}>← 返回查詢地圖</Link>}
-        {!!company && mapView}
+        {(!keyword || !!company) && mapView}
         {!!company && (
           <View style={styles.addrCard}>
             <Text style={styles.label}>公司登記地址</Text>
@@ -169,6 +168,7 @@ export default function SearchScreen({ initialCompany = '' }: { initialCompany?:
           </View>
         )}
         {loading && !company && <ActivityIndicator accessibilityLabel='正在搜尋公司名單' />}
+        {!!error && !company && <Text accessibilityRole='alert' style={styles.body}>{error}</Text>}
         {!initialCompany && !!keyword && !company && !loading && (
           <View style={styles.candidateBox}>
             <Text style={styles.label}>「{keyword}」搜尋結果（請選擇公司）</Text>
