@@ -151,16 +151,16 @@ export default function StartScreen() {
         {/* 中間區域：三顆具備按壓回饋的像素按鈕 */}
         <View style={styles.menuSection}>
           <PixelButton
-            label="start"
+            label="查公司裁罰"
             onPress={() => router.push('/search')}
           />
           <PixelButton
-            label="history"
-            onPress={() => console.log('開啟查詢紀錄')}
+            label="AI Agent 查核"
+            onPress={() => router.push('/agent')}
           />
           <PixelButton
-            label="donate"
-            onPress={() => console.log('開啟贊助與支持頁面')}
+            label="試查一家公司"
+            onPress={() => router.push({ pathname: '/company', params: { name: '全家便利商店股份有限公司' } })}
           />
         </View>
 
