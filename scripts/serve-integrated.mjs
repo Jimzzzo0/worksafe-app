@@ -47,6 +47,16 @@ const server = createServer(async (req, res) => {
       url.pathname = '/analyze-company';
       return proxy(req, res, aiService, url);
     }
+    if (req.method === 'POST' && url.pathname === '/api/agent/stream' &&
+        req.headers['content-type']?.split(';')[0] === 'application/json') {
+      url.pathname = '/agent/stream';
+      return proxy(req, res, aiService, url);
+    }
+    if (req.method === 'POST' && ['/api/agent', '/agent'].includes(url.pathname) &&
+        req.headers['content-type']?.split(';')[0] === 'application/json') {
+      url.pathname = '/agent';
+      return proxy(req, res, aiService, url);
+    }
     if (req.method !== 'GET' && req.method !== 'HEAD') {
       res.writeHead(405).end();
       return;
@@ -60,7 +70,7 @@ const server = createServer(async (req, res) => {
     }
 
     const pathname = decodeURIComponent(url.pathname);
-    const file = resolve(dist, '.' + (['/', '/search', '/company', '/character', '/explore'].includes(pathname) ? '/index.html' : pathname));
+    const file = resolve(dist, '.' + (['/', '/search', '/company', '/character', '/agent'].includes(pathname) ? '/index.html' : pathname));
     if (!file.startsWith(dist + sep) || !(await stat(file)).isFile()) {
       res.writeHead(404).end();
       return;
